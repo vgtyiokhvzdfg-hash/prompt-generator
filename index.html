@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Draw Things Prompt Master</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/lucide-static@0.321.0/font/lucide.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #0f172a; color: #f1f5f9; font-family: sans-serif; }
+        .glass { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const App = () => {
+            const [model, setModel] = useState('Anime');
+            const [inputText, setInputText] = useState('');
+            const [activeTags, setActiveTags] = useState([]);
+            const [positive, setPositive] = useState('');
+            const [negative, setNegative] = useState('lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry');
+            const [apiKey, setApiKey] = useState(localStorage.getItem('openrouter_key') || '');
+            const [isGenerating, setIsGenerating] = useState(false);
+
+            // モデル別品質タグ
+            const qualityTags = {
+                Anime: "masterpiece, best quality, highly detailed, source_anime",
+                Real: "photorealistic, 8k uhd, high quality, film grain",
+                Pony: "score_9, score_8_up, score_7_up, source_anime, rating_explicit",
+                Realism: "hyperrealistic, soft lighting, masterpiece, sharp focus"
+            };
+
+            const generateTags = async () => {
+                if (!apiKey) { alert("設定からAPIキーを入力してください"); return; }
+                setIsGenerating(true);
+                
+                try {
+                    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                        method: "POST",
+                        headers: {
+                            "Authorization": `Bearer ${apiKey}`,
+                            "HTTP-Referer": window.location.origin,
+                            "X-Title": "Draw Things Manager",
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            model: "undead/llama-3-8b-uncensored",
+                            messages: [{ role: "user", content: `以下の日本語を、Draw Things用の英単語プロンプト（カンマ区切り）に変換して。余計な解説は不要。単語のみ出力して。内容：${inputText}` }]
+                        })
+                    });
+                    const data = await response.json();
+                    const newTags = data.choices[0].message.content.split(',').map(t => ({ name: t.trim(), weight: 1.0 }));
+                    setActiveTags([...activeTags, ...newTags]);
+                } catch (e) {
+                    alert("通信エラー: " + e.message);
+                } finally {
+                    setIsGenerating(false);
+                }
+            };
+
+            const updateWeight = (index, delta) => {
+                const newTags = [...activeTags];
+                newTags[index].weight = Math.round((newTags[index].weight + delta) * 10) / 10;
+                setActiveTags(newTags);
+            };
+
+            useEffect(() => {
+                const tagsStr = activeTags.map(t => t.weight === 1.0 ? t.name : `(${t.name}:${t.weight})`).join(', ');
+                setPositive(`${qualityTags[model]}${tagsStr ? ', ' + tagsStr : ''}`);
+            }, [activeTags, model]);
+
+            return (
+                <div className="max-w-4xl mx-auto p-4 md:p-8">
+                    <header className="flex justify-between items-center mb-8">
+                        <h1 className="text-2xl font-bold text-purple-400">Prompt Master Pro</h1>
+                        <button onClick={() => {
+                            const key = prompt("OpenRouter API Keyを入力:", apiKey);
+                            if(key) { setApiKey(key); localStorage.setItem('openrouter_key', key); }
+                        }} className="p-2 glass rounded-full">⚙️</button>
+                    </header>
+
+                    <div className="grid grid-cols-1 gap-6">
+                        {/* モデル選択 */}
+                        <div className="flex gap-2 overflow-x-auto pb-2">
+                            {Object.keys(qualityTags).map(m => (
+                                <button key={m} onClick={() => setModel(m)} 
+                                    className={`px-6 py-2 rounded-xl font-bold transition ${model === m ? 'bg-purple-600' : 'glass opacity-50'}`}>
+                                    {m}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* AI入力エリア */}
+                        <div className="glass p-6 rounded-2xl">
+                            <h2 className="text-sm font-bold text-gray-400 mb-2 uppercase">AI Tag Translation</h2>
+                            <textarea value={inputText} onChange={(e) => setInputText(e.target.value)}
+                                className="w-full bg-transparent border-none focus:ring-0 text-lg h-24 mb-4"
+                                placeholder="例：黒髪ロングの美少女、濡れた制服、医学用語を交えた描写..." />
+                            <button onClick={generateTags} disabled={isGenerating}
+                                className="w-full py-4 bg-gradient-to-r from-purple-600 to-blue-600 rounded-xl font-bold shadow-lg shadow-purple-900/20 active:scale-95 transition">
+                                {isGenerating ? "生成中..." : "✨ ジェネレート"}
+                            </button>
+                        </div>
+
+                        {/* アクティブタグ & 強度調整 */}
+                        <div className="glass p-6 rounded-2xl">
+                            <h2 className="text-sm font-bold text-gray-400 mb-4 uppercase">Active Tags ({activeTags.length})</h2>
+                            <div className="flex flex-wrap gap-2">
+                                {activeTags.map((tag, i) => (
+                                    <div key={i} className="flex items-center gap-2 bg-slate-800 px-3 py-1 rounded-lg border border-slate-700">
+                                        <span>{tag.name}</span>
+                                        <div className="flex border-l border-slate-700 ml-2 pl-2 gap-2">
+                                            <button onClick={() => updateWeight(i, -0.1)} className="text-blue-400 hover:text-white">-</button>
+                                            <span className="text-xs text-gray-400 w-6 text-center">{tag.weight}</span>
+                                            <button onClick={() => updateWeight(i, 0.1)} className="text-red-400 hover:text-white">+</button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* 出力エリア */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="glass p-4 rounded-2xl">
+                                <div className="flex justify-between items-center mb-2">
+                                    <span className="text-xs font-bold text-green-400">POSITIVE</span>
+                                    <button onClick={() => navigator.clipboard.writeText(positive)} className="text-xs opacity-50 hover:opacity-100">Copy</button>
+                                </div>
+                                <div className="text-sm text-gray-300 h-24 overflow-y-auto">{positive}</div>
+                            </div>
+                            <div className="glass p-4 rounded-2xl">
+                                <div className="flex justify-between items-center mb-2">
+                                    <span className="text-xs font-bold text-red-400">NEGATIVE</span>
+                                    <button onClick={() => navigator.clipboard.writeText(negative)} className="text-xs opacity-50 hover:opacity-100">Copy</button>
+                                </div>
+                                <div className="text-sm text-gray-300 h-24 overflow-y-auto">{negative}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
